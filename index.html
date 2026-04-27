@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+
+<html lang="ja">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<title>Moon Phase Calendar</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{background:#000008;color:white;font-family:'Courier New',monospace;overflow-x:hidden;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect, useRef, useMemo } = React;
+
+const MOON_CYCLE = 29.53058867;
+const KNOWN_NEW_MOON = new Date(“2000-01-06T18:14:00Z”);
+
+function getMoonAge(date) {
+const diff = (date - KNOWN_NEW_MOON) / (1000 * 60 * 60 * 24);
+return ((diff % MOON_CYCLE) + MOON_CYCLE) % MOON_CYCLE;
+}
+function getMoonPhase(age) {
+if (age < 1.85)  return { name:“新月”,     emoji:“🌑” };
+if (age < 7.38)  return { name:“三日月”,   emoji:“🌒” };
+if (age < 9.22)  return { name:“上弦の月”, emoji:“🌓” };
+if (age < 14.77) return { name:“十三夜月”, emoji:“🌔” };
+if (age < 16.61) return { name:“満月”,     emoji:“🌕” };
+if (age < 22.15) return { name:“十六夜”,   emoji:“🌖” };
+if (age < 23.99) return { name:“下弦の月”, emoji:“🌗” };
+return             { name:“晦日月”,   emoji:“🌘” };
+}
+function getZodiac(date) {
+const s=[
+{n:“山羊座”,y:“♑”,m:12,d:22},{n:“水瓶座”,y:“♒”,m:1,d:20},{n:“魚座”,y:“♓”,m:2,d:19},
+{n:“牡羊座”,y:“♈”,m:3,d:21},{n:“牡牛座”,y:“♉”,m:4,d:20},{n:“双子座”,y:“♊”,m:5,d:21},
+{n:“蟹座”,y:“♋”,m:6,d:21},{n:“獅子座”,y:“♌”,m:7,d:23},{n:“乙女座”,y:“♍”,m:8,d:23},
+{n:“天秤座”,y:“♎”,m:9,d:23},{n:“蠍座”,y:“♏”,m:10,d:23},{n:“射手座”,y:“♐”,m:11,d:22},
+];
+const mo=date.getMonth()+1, dy=date.getDate();
+for(let i=s.length-1;i>=0;i–){ if(mo>s[i].m||(mo===s[i].m&&dy>=s[i].d)) return s[i]; }
+return s[0];
+}
+function getNextPhases(dateKey) {
+const from=new Date(dateKey), phases=[], targets=[0,7.38,14.77,22.15];
+const names=[“新月”,“上弦”,“満月”,“下弦”], icons=[“🌑”,“🌓”,“🌕”,“🌗”];
+for(let i=1;i<60&&phases.length<4;i++){
+const d=new Date(from.getTime()+i*86400000);
+const age=getMoonAge(d), prev=getMoonAge(new Date(d.getTime()-86400000));
+for(let j=0;j<targets.length;j++){
+const hit=(targets[j]===0&&prev>28&&age<2)||(targets[j]>0&&prev<targets[j]&&age>=targets[j]);
+if(hit&&!phases.find(p=>p.name===names[j])) phases.push({date:new Date(d),name:names[j],icon:icons[j]});
+}
+}
+return phases;
+}
+function makeLCG(seed) {
+let s = seed % 2147483647;
+if (s <= 0) s += 2147483646;
+return function() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+}
+
+const MARE = [
+{x:.38,y:.32,rx:.19,ry:.14,a:-.3,o:.38},{x:.53,y:.40,rx:.11,ry:.09,a:.1,o:.35},
+{x:.60,y:.51,rx:.10,ry:.08,a:-.1,o:.33},{x:.57,y:.63,rx:.08,ry:.07,a:.2,o:.30},
+{x:.25,y:.44,rx:.13,ry:.18,a:.1,o:.32},{x:.66,y:.36,rx:.055,ry:.045,a:.3,o:.28},
+{x:.43,y:.70,rx:.07,ry:.056,a:.1,o:.28},{x:.49,y:.77,rx:.055,ry:.045,a:-.1,o:.26},
+{x:.38,y:.53,rx:.065,ry:.05,a:0,o:.27},
+];
+const CRATERS = (() => {
+const rng=makeLCG(777);
+const list=[
+[.62,.72,.028],[.48,.29,.022],[.29,.72,.020],[.70,.57,.017],
+[.56,.27,.014],[.41,.21,.014],[.65,.24,.011],[.73,.44,.010],
+[.34,.60,.013],[.44,.47,.010],[.68,.65,.009],[.52,.82,.010],
+[.30,.36,.009],[.72,.29,.008],[.46,.64,.009],[.60,.82,.008],
+];
+for(let i=0;i<55;i++) list.push([rng(),rng(),rng()*0.011+0.003]);
+return list;
+})();
+
+function drawMoon(ctx, size) {
+const r=size/2;
+const base=ctx.createRadialGradient(r*.6,r*.55,r*.05,r,r,r);
+base.addColorStop(0,”#d8d4c8”); base.addColorStop(0.4,”#c0bbb0”);
+base.addColorStop(0.75,”#9a9590”); base.addColorStop(1,”#5a5650”);
+ctx.fillStyle=base; ctx.beginPath(); ctx.arc(r,r,r,0,Math.PI*2); ctx.fill();
+
+const id=ctx.getImageData(0,0,size,size), px=id.data, rng=makeLCG(12345);
+for(let y=0;y<size;y++) for(let x=0;x<size;x++){
+const dx=x-r,dy=y-r; if(dx*dx+dy*dy>r*r) continue;
+const i=(y*size+x)*4, n=(rng()-.5)*20;
+px[i]=Math.max(0,Math.min(255,px[i]+n));
+px[i+1]=Math.max(0,Math.min(255,px[i+1]+n));
+px[i+2]=Math.max(0,Math.min(255,px[i+2]+n));
+}
+ctx.putImageData(id,0,0);
+
+MARE.forEach(m=>{
+ctx.save(); ctx.translate(m.x*size,m.y*size); ctx.rotate(m.a); ctx.scale(1,m.ry/m.rx);
+const g=ctx.createRadialGradient(0,0,0,0,0,m.rx*size);
+g.addColorStop(0,`rgba(55,60,68,${m.o})`); g.addColorStop(0.65,`rgba(55,60,68,${m.o*.5})`); g.addColorStop(1,“rgba(55,60,68,0)”);
+ctx.fillStyle=g; ctx.beginPath(); ctx.arc(0,0,m.rx*size,0,Math.PI*2); ctx.fill(); ctx.restore();
+});
+CRATERS.forEach(([ncx,ncy,nr])=>{
+const cx=ncx*size,cy=ncy*size,cR=nr*size,dx=cx-r,dy=cy-r;
+if(dx*dx+dy*dy>(r*.96)*(r*.96)) return;
+const rim=ctx.createRadialGradient(cx,cy,cR*.5,cx,cy,cR*1.5);
+rim.addColorStop(0,“rgba(0,0,0,0)”); rim.addColorStop(.65,`rgba(215,208,195,${Math.min(.38,nr*15)})`); rim.addColorStop(1,“rgba(215,208,195,0)”);
+ctx.fillStyle=rim; ctx.beginPath(); ctx.arc(cx,cy,cR*1.5,0,Math.PI*2); ctx.fill();
+const floor=ctx.createRadialGradient(cx-cR*.15,cy-cR*.15,0,cx,cy,cR);
+floor.addColorStop(0,`rgba(32,30,27,${Math.min(.78,nr*30)})`); floor.addColorStop(.7,`rgba(32,30,27,${Math.min(.4,nr*16)})`); floor.addColorStop(1,“rgba(32,30,27,0)”);
+ctx.fillStyle=floor; ctx.beginPath(); ctx.arc(cx,cy,cR,0,Math.PI*2); ctx.fill();
+});
+const limb=ctx.createRadialGradient(r,r,r*.5,r,r,r);
+limb.addColorStop(0,“rgba(0,0,0,0)”); limb.addColorStop(.82,“rgba(0,0,0,0.08)”); limb.addColorStop(1,“rgba(0,0,0,0.62)”);
+ctx.fillStyle=limb; ctx.beginPath(); ctx.arc(r,r,r,0,Math.PI*2); ctx.fill();
+const spec=ctx.createRadialGradient(r*.68,r*.60,0,r*.68,r*.60,r*.5);
+spec.addColorStop(0,“rgba(255,252,242,0.14)”); spec.addColorStop(1,“rgba(255,252,242,0)”);
+ctx.fillStyle=spec; ctx.beginPath(); ctx.arc(r,r,r,0,Math.PI*2); ctx.fill();
+}
+
+function MoonCanvas({ age, size }) {
+const canvasRef=useRef(null);
+const phase=age/MOON_CYCLE;
+useEffect(()=>{
+const canvas=canvasRef.current; if(!canvas) return;
+const ctx=canvas.getContext(“2d”); const r=size/2;
+ctx.clearRect(0,0,size,size);
+ctx.save(); ctx.beginPath(); ctx.arc(r,r,r,0,Math.PI*2); ctx.clip();
+drawMoon(ctx,size);
+const termX=Math.cos(phase*2*Math.PI)*r;
+const isNew=phase<0.02||phase>0.98, isFull=phase>0.48&&phase<0.52;
+if(isNew){
+ctx.fillStyle=“rgba(0,0,0,0.97)”; ctx.beginPath(); ctx.arc(r,r,r,0,Math.PI*2); ctx.fill();
+} else if(!isFull){
+ctx.save(); ctx.translate(r,r); ctx.fillStyle=“rgba(0,0,0,0.93)”; ctx.beginPath();
+if(phase<=0.5){
+ctx.arc(0,0,r,Math.PI/2,(3*Math.PI)/2,false);
+ctx.ellipse(0,0,Math.abs(termX),r,0,(3*Math.PI)/2,Math.PI/2,termX<0);
+} else {
+ctx.arc(0,0,r,(3*Math.PI)/2,Math.PI/2,false);
+ctx.ellipse(0,0,Math.abs(termX),r,0,Math.PI/2,(3*Math.PI)/2,termX>0);
+}
+ctx.fill(); ctx.restore();
+}
+ctx.restore();
+ctx.beginPath(); ctx.arc(r,r,r-1,0,Math.PI*2);
+ctx.strokeStyle=“rgba(255,255,255,0.2)”; ctx.lineWidth=1; ctx.stroke();
+},[age,size]);
+const illum=Math.abs(Math.cos(phase*Math.PI));
+return (
+<div style={{position:“relative”,width:size,height:size}}>
+{illum>0.05&&<div style={{position:“absolute”,inset:-(size*.18),borderRadius:“50%”,background:`radial-gradient(circle,rgba(220,210,155,${illum*.22}) 20%,transparent 70%)`,pointerEvents:“none”}}/>}
+<canvas ref={canvasRef} width={size} height={size} style={{display:“block”,borderRadius:“50%”}}/>
+</div>
+);
+}
+
+function ArcCalendar({ today }) {
+const days=[];
+for(let i=-12;i<=22;i++){ const d=new Date(today.getTime()+i*86400000); days.push({offset:i,date:d,age:getMoonAge(d)}); }
+const total=days.length, zodiac=getZodiac(today);
+const W=400,H=150,arcR=260,CX=W/2,CY=H+arcR-50,halfDeg=58,startDeg=-90-halfDeg,endDeg=-90+halfDeg;
+function pIcon(age){ if(age<1.2||age>28.3) return “●”; if(Math.abs(age-7.38)<0.85) return “◑”; if(Math.abs(age-14.77)<0.85) return “○”; if(Math.abs(age-22.15)<0.85) return “◐”; return null; }
+const lm=today.toLocaleString(“en-US”,{month:“short”}).toUpperCase();
+const rm=new Date(today.getTime()+20*86400000).toLocaleString(“en-US”,{month:“short”}).toUpperCase();
+const ti=days.findIndex(d=>d.offset===0), todayT=ti/(total-1);
+const todayDeg=startDeg+todayT*(endDeg-startDeg), todayA=todayDeg*Math.PI/180;
+const tipX=CX+arcR*Math.cos(todayA), tipY=CY+arcR*Math.sin(todayA);
+const baseX=CX+(arcR-20)*Math.cos(todayA), baseY=CY+(arcR-20)*Math.sin(todayA);
+const perp=todayA+Math.PI/2;
+return (
+<svg viewBox={`0 0 ${W} ${H}`} width=“100%” style={{display:“block”,overflow:“visible”}}>
+<circle cx={CX} cy={CY} r={arcR+18} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth="1"/>
+<circle cx={CX} cy={CY} r={arcR} fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.5"/>
+<text x="14" y="52" fill="white" fontSize="30" fontWeight="bold" fontFamily="'Courier New',monospace" letterSpacing="3">{lm}</text>
+<text x={W-14} y="52" textAnchor="end" fill="white" fontSize="30" fontWeight="bold" fontFamily="'Courier New',monospace" letterSpacing="3">{rm}</text>
+<line x1={baseX} y1={baseY} x2={tipX} y2={tipY} stroke="white" strokeWidth="1.8"/>
+<polygon fill=“white” points={`${tipX},${tipY} ${tipX-6*Math.cos(perp-0.5)},${tipY-6*Math.sin(perp-0.5)} ${tipX-6*Math.cos(perp+0.5)},${tipY-6*Math.sin(perp+0.5)}`}/>
+<text x={CX} y={H-10} textAnchor="middle" fill="rgba(255,255,255,0.5)" fontSize="20" fontFamily="serif">{zodiac.y}</text>
+{[0.12,0.88].map((t,i)=>{ const deg=startDeg+t*(endDeg-startDeg),a=deg*Math.PI/180; return <line key={i} x1={CX+(arcR-12)*Math.cos(a)} y1={CY+(arcR-12)*Math.sin(a)} x2={CX+(arcR+6)*Math.cos(a)} y2={CY+(arcR+6)*Math.sin(a)} stroke="rgba(255,255,255,0.35)" strokeWidth="1"/>; })}
+{days.map((day,idx)=>{
+const t=idx/(total-1), deg=startDeg+t*(endDeg-startDeg), a=deg*Math.PI/180;
+const x=CX+(arcR-20)*Math.cos(a), y=CY+(arcR-20)*Math.sin(a);
+const isToday=day.offset===0, icon=pIcon(day.age);
+return (
+<g key={idx} transform={`translate(${x},${y}) rotate(${deg+90})`}>
+<text x=“0” y=”-1” textAnchor=“middle” fill={isToday?“white”:“rgba(255,255,255,0.45)”} fontSize={isToday?“14”:“9”} fontWeight={isToday?“bold”:“normal”} fontFamily=”‘Courier New’,monospace”>{day.date.getDate().toString().padStart(2,“00”)}</text>
+{icon&&<text x=“0” y=“10” textAnchor=“middle” fill={isToday?“white”:“rgba(255,255,255,0.55)”} fontSize={isToday?“11”:“7”}>{icon}</text>}
+</g>
+);
+})}
+</svg>
+);
+}
+
+const STARS=Array.from({length:80},()=>({left:Math.random()*100,top:Math.random()*100,size:Math.random()*1.5+0.3,opacity:Math.random()*0.45+0.08}));
+
+function MoonApp() {
+const [now,setNow]=useState(new Date());
+const [viewDate,setViewDate]=useState(new Date());
+useEffect(()=>{ const t=setInterval(()=>setNow(new Date()),60000); return ()=>clearInterval(t); },[]);
+const moonAge=getMoonAge(viewDate), phase=getMoonPhase(moonAge), zodiac=getZodiac(viewDate);
+const illumPct=Math.round(Math.abs(Math.cos(Math.PI*moonAge/(MOON_CYCLE/2)))*100);
+const dateKey=viewDate.toDateString(), nextPhases=useMemo(()=>getNextPhases(dateKey),[dateKey]);
+const isToday=dateKey===now.toDateString();
+function changeDay(n){ setViewDate(d=>new Date(d.getTime()+n*86400000)); }
+const mo=viewDate.toLocaleString(“en-US”,{month:“short”}).toUpperCase();
+const dy=viewDate.getDate().toString().padStart(2,“0”);
+const yr=viewDate.getFullYear();
+const moonSize=Math.min(window.innerWidth-28,310);
+
+return (
+<div style={{minHeight:“100vh”,background:”#000008”,display:“flex”,flexDirection:“column”,alignItems:“center”,fontFamily:”‘Courier New’,monospace”,color:“white”,overflow:“hidden”,position:“relative”}}>
+<div style={{position:“fixed”,inset:0,pointerEvents:“none”}}>
+{STARS.map((s,i)=><div key={i} style={{position:“absolute”,left:`${s.left}%`,top:`${s.top}%`,width:s.size,height:s.size,borderRadius:“50%”,background:“white”,opacity:s.opacity}}/>)}
+</div>
+<div style={{width:“100%”,maxWidth:440,zIndex:1,display:“flex”,flexDirection:“column”,alignItems:“center”,padding:“0 14px 20px”,boxSizing:“border-box”}}>
+<div style={{width:“100%”,paddingTop:8}}><ArcCalendar today={viewDate}/></div>
+<div style={{marginTop:6}}><MoonCanvas age={moonAge} size={moonSize}/></div>
+<div style={{textAlign:“center”,marginTop:20,fontSize:26,letterSpacing:“0.22em”,fontWeight:“bold”}}>{mo} {dy}, {yr}</div>
+<div style={{display:“flex”,alignItems:“center”,gap:24,marginTop:10}}>
+<button onClick={()=>changeDay(-1)} style={{background:“none”,border:“1px solid rgba(255,255,255,0.22)”,color:“white”,width:34,height:34,borderRadius:“50%”,cursor:“pointer”,fontSize:18,display:“flex”,alignItems:“center”,justifyContent:“center”}}>‹</button>
+{!isToday&&<span onClick={()=>setViewDate(new Date(now))} style={{cursor:“pointer”,color:“rgba(200,178,100,0.8)”,fontSize:11}}>← 今日</span>}
+<button onClick={()=>changeDay(1)} style={{background:“none”,border:“1px solid rgba(255,255,255,0.22)”,color:“white”,width:34,height:34,borderRadius:“50%”,cursor:“pointer”,fontSize:18,display:“flex”,alignItems:“center”,justifyContent:“center”}}>›</button>
+</div>
+<div style={{fontSize:13,color:“rgba(255,255,255,0.65)”,marginTop:6,letterSpacing:“0.08em”}}>{phase.emoji} {phase.name}<span style={{marginLeft:10,color:“rgba(232,218,140,0.95)”,fontWeight:“bold”}}>{illumPct}%</span></div>
+<div style={{width:“100%”,marginTop:10,display:“grid”,gridTemplateColumns:“1fr 1fr 1fr”,gap:7}}>
+{[{label:“月齢”,value:`${moonAge.toFixed(1)}日`},{label:“星座”,value:`${zodiac.y} ${zodiac.n}`},{label:“照度”,value:`${illumPct}%`,accent:true}].map((item,i)=>(
+<div key={i} style={{background:“rgba(255,255,255,0.05)”,border:“1px solid rgba(255,255,255,0.09)”,borderRadius:10,padding:“8px 4px”,textAlign:“center”}}>
+<div style={{fontSize:9,color:“rgba(255,255,255,0.32)”,marginBottom:3}}>{item.label}</div>
+<div style={{fontSize:13,color:item.accent?“rgba(232,218,140,0.95)”:“white”,fontWeight:item.accent?“bold”:“normal”}}>{item.value}</div>
+</div>
+))}
+</div>
+<div style={{width:“100%”,marginTop:10}}>
+<div style={{fontSize:9,letterSpacing:“0.2em”,color:“rgba(255,255,255,0.28)”,marginBottom:6}}>次の月相</div>
+<div style={{display:“grid”,gridTemplateColumns:“1fr 1fr 1fr 1fr”,gap:6}}>
+{nextPhases.map((p,i)=>(
+<div key={i} onClick={()=>setViewDate(new Date(p.date))} style={{background:“rgba(255,255,255,0.04)”,border:“1px solid rgba(255,255,255,0.08)”,borderRadius:10,padding:“8px 3px”,textAlign:“center”,cursor:“pointer”}}>
+<div style={{fontSize:18,marginBottom:3}}>{p.icon}</div>
+<div style={{fontSize:9,color:“rgba(255,255,255,0.45)”}}>{p.name}</div>
+<div style={{fontSize:11,marginTop:3,color:“rgba(210,196,138,0.9)”,fontWeight:“bold”}}>{p.date.getMonth()+1}/{p.date.getDate()}</div>
+</div>
+))}
+</div>
+</div>
+<div style={{marginTop:10,fontSize:9,color:“rgba(255,255,255,0.15)”,letterSpacing:“0.15em”}}>{now.toLocaleTimeString(“ja-JP”,{hour:“2-digit”,minute:“2-digit”})} JST</div>
+</div>
+</div>
+);
+}
+
+ReactDOM.createRoot(document.getElementById(‘root’)).render(<MoonApp/>);
+</script>
+
+</body>
+</html>
